@@ -35,9 +35,6 @@ from datahub.ingestion.api.incremental_ownership_helper import (
 from datahub.ingestion.api.incremental_properties_helper import (
     IncrementalPropertiesConfigMixin,
 )
-from datahub.ingestion.connection_registry.config import (
-    PlatformInstanceRegistryProducerConfigMixin,
-)
 from datahub.ingestion.source.common.subtypes import (
     DatasetContainerSubTypes,
     DatasetSubTypes,
@@ -235,7 +232,6 @@ class UnityCatalogSourceConfig(
     LowerCaseDatasetUrnConfigMixin,
     IncrementalOwnershipConfigMixin,
     IncrementalPropertiesConfigMixin,
-    PlatformInstanceRegistryProducerConfigMixin,
 ):
     include_metastore: bool = pydantic.Field(
         default=False,
