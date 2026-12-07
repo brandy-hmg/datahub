@@ -1973,6 +1973,8 @@ def unload_pack(
     total_entities = 0
     total_aspects = 0
     total_unsafe = 0
+    kept_urns: List[str] = []
+    kept_runs: List[str] = []
     for run in targets:
         payload = {"runId": run.run_id, "dryRun": False, "safe": not hard}
         try:
@@ -1997,13 +1999,20 @@ def unload_pack(
         total_entities += entities_affected
         total_aspects += aspects_reverted
         total_unsafe += unsafe_entity_count
+        kept_urns.extend(
+            str(e.get("urn")) for e in unsafe_entities if isinstance(e, dict)
+        )
 
         # Keep the record in step so a failed rollback can be retried for the
         # runs that remain, including those of other servers. A soft rollback
         # leaves the entities' key aspects stamped with the run, so the run
-        # stays recorded for a later hard unload or reload.
-        if hard:
+        # stays recorded for a later hard unload or reload. So does a hard
+        # rollback that kept entities other runs also wrote to: their keys
+        # still carry this run, and only this record can find them again.
+        if hard and unsafe_entity_count == 0:
             rolled_back.add(_run_key(run))
+        elif hard:
+            kept_runs.append(run.run_id)
         else:
             soft_unloaded.add(_run_key(run))
         _update_record_after_rollback(pack_name, rolled_back, soft_unloaded)
@@ -2013,12 +2022,31 @@ def unload_pack(
         f"{total_aspects} aspects reverted."
     )
 
-    if total_unsafe > 0:
+    if total_unsafe > 0 and hard:
+        # GMS caps the list it returns, so count what is not shown from the
+        # total it reports rather than from the list.
+        shown_urns = kept_urns[:10]
+        shown = ", ".join(shown_urns)
+        hidden = total_unsafe - len(shown_urns)
+        more = f" and {hidden} more" if shown and hidden > 0 else ""
+        click.echo(
+            f"Warning: {total_unsafe} entities were kept because other runs also "
+            f"wrote to them{': ' + shown + more if shown else ''}. Run(s) "
+            f"{', '.join(kept_runs)} stay recorded; remove those writes and run "
+            f"'datahub datapack unload {pack_name} --hard' again to delete them."
+        )
+    elif total_unsafe > 0:
         click.echo(
             f"Warning: {total_unsafe} entities had external modifications "
             "and were soft-deleted."
         )
 
+    if kept_runs:
+        # A non-zero exit, so scripts do not treat a pack that still has
+        # entities in DataHub as unloaded.
+        raise click.ClickException(
+            f"Data pack '{pack_name}' was only partly unloaded from {server}."
+        )
     click.echo(f"Data pack '{pack_name}' unloaded successfully from {server}.")
     if not hard:
         click.echo(
